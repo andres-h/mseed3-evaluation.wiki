@@ -1,1 +1,1 @@
-Welcome to the mseed3-evaluation wiki!
+[[MiniSEED 3 "chunks" format (white paper option #3) description|Chunks]]
