@@ -8,12 +8,12 @@ Section 1: Overview
 General structure
 -----------------
 
-The fundamental unit of miniSEED is a data record. Normally, a time series is stored and exchanged as a sequence of these records. Each record is independently usable, even when typically presented in a sequence. An MS3 record is composed of a header, a list of blockettes ("chunks"), record terminator (null blockette) and optional padding. The MS3 format supports arbitrary record lengths, but data centers should restrict record length to a sane value (eg., 4096 bytes), such that time windows can be extracted from a file without splitting records.
+The fundamental unit of miniSEED is a data record. A time series is stored and exchanged as a sequence of these records, each of which is independently usable. An MS3 record is composed of a header, a list of blockettes ("chunks"), record terminator (null blockette) and optional padding. The MS3 format supports arbitrary record lengths, but data centers should restrict record length to a sane value (eg., 4096 bytes), such that time windows can be extracted from a file without splitting records.
 
 
-Section 2: Structure of an MS3 record
-=====================================
-An MS3 record is composed of header, a list of blockettes ("chunks"), record terminator (null blockette) and optional padding. This standard documents only archive record header, which is used with MS3 files. Real-time transfer protocols may use a different header.
+Section 2: Structure of the MS3 record
+======================================
+An MS3 record is composed of header, a list of blockettes ("chunks"), record terminator (null blockette) and optional padding. Several types of headers can be used. This standard documents only archive record header, which is used with MS3 files. Real-time transfer protocols may use a different header.
 
 Layout
 ------
@@ -56,7 +56,7 @@ FLOAT32
 FLOAT64
     IEEE-754 64-bit (double precision) floating point number, little-endian.
 VARINT
-    Base 128 variable length integer as defined in `Protobuf <https://developers.google.com/protocol-buffers/docs/encoding>`_. See also `example Python implementation <https://github.com/iris-edu/mseed3-evaluation/blob/master/Heinloo/Chunks/ms2to3/lib/varint.py>`_.
+    Base 128 variable length integer (little-endian) as defined in `Protobuf <https://developers.google.com/protocol-buffers/docs/encoding>`_. See also `example Python implementation <https://github.com/iris-edu/mseed3-evaluation/blob/master/Heinloo/Chunks/ms2to3/lib/varint.py>`_.
 VOID
     Ignored data
 
@@ -81,14 +81,22 @@ Description of fields
 (9) Padding; series of NULL bytes recommended.
 
 
-Section 3: Structure of blockettes
-==================================
+Section 3: Blockettes
+=====================
 
 Encoding
 --------
 Blockettes should use one of the encodings defined in the standard. Currently the only defined encoding is simple little-endian fixed-length struct, optionally followed by opaque variable length data (same as miniSEED 2.x blockettes, except that only little-endian is allowed). If a new revision of the miniSEED standard adds another encoding, that encoding could be used for blockettes that are defined later on.
 
 In exceptional cases, new revisions of the standard may append fields to existing blockettes (this was a practice in miniSEED 2.x). If a blockette is shorter than expected (new software, old format), then readers should pad the blockette with NULL bytes. If a blockette is longer than expected (old software, new format), then readers should truncate it.
+
+Order
+-----
+For efficiency reasons, essential blockettes (eg., time series identifier, record start time) should occur near the beginning of a record. In this case, assuming that only one instance of a blockette per record is allowed, and knowing the record length, it would be possible to skip to next record as soon as all relevant blockettes are found.
+
+If a blockette depends on other blockettes, the dependee must occur before depender. For example, the waveform metadata blockette must occur before waveform blockettes that depend on it.
+
+Waveform blockettes must be sorted by time. Intra-record data gaps are not possible.
 
 Allocation of blockette types
 -----------------------------
@@ -112,13 +120,15 @@ Allocation of blockette types
 Section 4: Definition of standard blockettes
 ============================================
 
+Below is the [incomplete] list of standard blockettes. Unless notes otherwise, only one instance of a blockette per record is allowed.
+
 Record terminator (0)
 ---------------------
 This blockette is used for terminating the record.
 
 Time series identifier (1)
 --------------------------
-Time series identifier as defined by the FDSN.
+Time series identifier as defined by the FDSN. Future revisions of the standard may add alternative time series identifiers.
 
 ===== ======================= ======= ====== ======
 Field Field name              Type    Length Offset
@@ -129,6 +139,8 @@ Field Field name              Type    Length Offset
 Record start time (2)
 ---------------------
 Time of the first data sample and related flags. A representation of UTC using individual fields for year, day-of-year, hour, minute, second and nanosecond. A 60 second value is used to represent a time value during a positive leap second.
+
+Future revisions of the standard may add relative time blockette, which could be useful with simulations and synthetic data.
 
 ===== ======================== ======= ====== ======
 Field Field name               Type    Length Offset
@@ -168,7 +180,7 @@ Product ID
 Serial number
     Serial number of the device.
 Preset
-    Device preset, identifying gain settings, etc.
+    Device preset, identifying gain settings, filters, etc.
 
 Datalogger (11)
 ---------------
@@ -190,11 +202,11 @@ Product ID
 Serial number
     Serial number of the device.
 Preset
-    Device preset, identifying gain settings, etc.
+    Device preset, identifying gain settings, filters, etc.
 
 Gain (12)
 ---------
-This blockette must be added when non-standard gain or custom gain reduction is used.
+This blockette must be added to (10, 11) when non-standard gain or custom gain reduction is used.
 
 ===== =======================  ======= ====== ======
 Field Field name               Type    Length Offset
@@ -203,11 +215,11 @@ Field Field name               Type    Length Offset
 ===== =======================  ======= ====== ======
 
 Gain
-    The value 1.0 is equivalent to standard gain of the respective sensor/datalogger combination.
+    The value 1.0 corresponds to standard gain of the respective sensor/datalogger/preset combination.
 
 Waveform metadata (20)
 ----------------------
-Metadata for all waveform blockettes in a record.
+Metadata for all waveform blockettes in a record. This blockette must occur before any waveform data blockettes (21, 22).
 
 ===== =======================  ======= ====== ======
 Field Field name               Type    Length Offset
@@ -255,7 +267,7 @@ Field Field name               Type    Length Offset
 
 Large waveform data (22)
 ------------------------
-Waveform data up to 2^32 samples.
+Waveform data up to 2^32 samples. Multiple instances of this blockette per record is allowed.
 
 ===== =======================  ======= ====== ======
 Field Field name               Type    Length Offset
@@ -266,7 +278,7 @@ Field Field name               Type    Length Offset
 
 Log (23)
 --------
-Log message.
+Log message. Multiple instances of this blockette per record is allowed.
 
 ===== =======================  ======= ====== ======
 Field Field name               Type    Length Offset
@@ -278,6 +290,12 @@ CRC-32 (30)
 -----------
 CRC-32C (Castagnoli) value, calculated over preceding blockettes, header excluded. Excluding the header (with record length) makes it possible to add blockettes in a data center without invalidating the CRC-32 value calculated in a digitizer. Multiple CRC-32 blockettes per record can be used.
 
+===== =======================  ======= ====== ======
+Field Field name               Type    Length Offset
+===== =======================  ======= ====== ======
+1     CRC-32 value             UINT32  4      0
+===== =======================  ======= ====== ======
+
 Data version (90)
 -----------------
 Recommended values: 1 for raw data, 2 for data following quality control procedures, and the value is incremented for each later revision.
@@ -285,7 +303,7 @@ Recommended values: 1 for raw data, 2 for data following quality control procedu
 ===== =======================  ======= ====== ======
 Field Field name               Type    Length Offset
 ===== =======================  ======= ====== ======
-1     Data version             INT8    1      0
+1     Data version             UINT8   1      0
 ===== =======================  ======= ====== ======
 
 Timing quality (100)
@@ -295,7 +313,7 @@ A vendor specific timing quality value from 0 to 100% of maximum accuracy.
 ===== =======================  ======= ====== ======
 Field Field name               Type    Length Offset
 ===== =======================  ======= ====== ======
-1     Timing quality           INT8    1      0
+1     Timing quality           UINT8   1      0
 ===== =======================  ======= ====== ======
 
 Quality indicator (102)
@@ -310,7 +328,7 @@ Field Field name               Type    Length Offset
 
 JSON data (126)
 ---------------
-User-defined extension (JSON)
+User-defined extension (JSON). Multiple instances of this blockette per record is allowed.
 
 ===== =======================  ======= ====== ======
 Field Field name               Type    Length Offset
@@ -320,7 +338,7 @@ Field Field name               Type    Length Offset
 
 Generic (127)
 -------------
-User-defined extension (binary).
+User-defined extension (binary). Multiple instances of this blockette per record is allowed.
 
 ===== =======================  ======= ====== ======
 Field Field name               Type    Length Offset
