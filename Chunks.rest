@@ -7,37 +7,32 @@ Section 1: Overview
 
 General structure
 -----------------
-
-The fundamental unit of miniSEED is a data record. A time series is stored and exchanged as a sequence of these records, each of which is independently usable. An MS3 record is composed of a header, a list of blockettes ("chunks"), record terminator (null blockette) and optional padding. The MS3 format supports arbitrary record lengths, but data centers should restrict record length to a sane value (eg., 4096 bytes), such that time windows can be extracted from a file without splitting records.
+The fundamental unit of miniSEED is a data record. Normally, a time series is stored and exchanged as a sequence of these records. Each record is independently usable even when presented in a sequence. An MS3 record is composed of a header, followed by zero or more blockettes, followed by record terminator (null blockette). The format supports streaming while the record is being generated at the blockette granularity. The format does not limit data records in total size. To limit problems with timing system drift & resolution and practical issues of subsetting & resource limitation for readers of the data, typical record lengths for raw data generation and archiving are recommended to be near the range of 256 and 4096 bytes.
 
 
 Section 2: Structure of the MS3 record
 ======================================
-An MS3 record is composed of header, a list of blockettes ("chunks"), record terminator (null blockette) and optional padding. Several types of headers can be used. This standard documents only archive record header, which is used with MS3 files. Real-time transfer protocols may use a different header.
+An MS3 record is composed of a header, followed by zero or more blockettes, followed by record terminator (null blockette). This standard documents the archive record header, which is used in MS3 files. Streaming protocols may transfer individual blockettes and use a different header.
 
 Layout
 ------
-===== ======================= ======= ====== ====== ==========
+===== ======================= ======= ====== ====== ===========
 Field Field name              Type    Length Offset Content
-===== ======================= ======= ====== ====== ==========
+===== ======================= ======= ====== ====== ===========
 [Archive record header]
---------------------------------------------------------------
-1     Record indicator        CHAR    2      0      ASCII "MS"
-2     Format version          UINT8   1      2      3
-3     Record length           VARINT  V      3
+---------------------------------------------------------------
+1     Record indicator        CHAR    3      0      ASCII "MS3"
+2     Record length           VARINT  V      3
 [Blockettes, zero or more may be present]
---------------------------------------------------------------
-4     Blockette type          VARINT  V      V
-5     Blockette length        VARINT  V      V
-6     Blockette payload       encoded V      V
+---------------------------------------------------------------
+3     Blockette type          VARINT  V      V
+4     Blockette length        VARINT  V      V
+5     Blockette payload       encoded V      V
 [Record terminator (null blockette)]
---------------------------------------------------------------
-7     Blockette type          VARINT  V      V      0
-8     Blockette length        VARINT  V      V      0
-[Optional padding]
---------------------------------------------------------------
-9     Padding                 VOID    V      V
-===== ======================= ======= ====== ====== ==========
+---------------------------------------------------------------
+6     Blockette type          VARINT  V      V      0
+7     Blockette length        VARINT  V      V
+===== ======================= ======= ====== ====== ===========
 
 All length values are specified in bytes, which are assumed to be 8-bits in length, "V" denotes variable length.
 
@@ -45,40 +40,34 @@ Data types
 ----------
 CHAR
     Character data.
+INT8
+    Signed 8-bit integer.
 UINT8
     Unsigned 8-bit integer.
 UINT16
     Unsigned 16-bit integer, little-endian.
 UINT32
     Unsigned 32-bit integer, little-endian.
-FLOAT32
-    IEEE-754 32-bit floating point number, little-endian.
 FLOAT64
     IEEE-754 64-bit (double precision) floating point number, little-endian.
 VARINT
-    Base 128 variable length integer (little-endian) as defined in `Protobuf <https://developers.google.com/protocol-buffers/docs/encoding>`_. See also `example Python implementation <https://github.com/iris-edu/mseed3-evaluation/blob/master/Heinloo/Chunks/ms2to3/lib/varint.py>`_.
-VOID
-    Ignored data
+    Base 128 variable length integer (little-endian) as defined in Protobuf (`RFC <https://tools.ietf.org/html/draft-rfernando-protocol-buffers-00>`_). See also `example Python implementation <https://github.com/iris-edu/mseed3-evaluation/blob/master/Heinloo/Chunks/ms2to3/lib/varint.py>`_.
 
 Description of fields
 ---------------------
-(1) Record indicator -- ASCII "MS".
+(1) Record indicator -- ASCII "MS3".
 
-(2) Data format version, set to *3* for this version.
+(2) Record length in bytes.
 
-(3) Record length in bytes.
+(3) Blockette type, see section 3.
 
-(4) Blockette type, see section 3.
+(4) Blockette length in bytes.
 
-(5) Blockette length in bytes.
+(5) Encoded blockette payload, see section 3.
 
-(6) Encoded blockette payload, see section 3.
+(6) Type of null blockette (0).
 
-(7) Type of null blockette (0).
-
-(8) Length of null blockette (0).
-
-(9) Padding; series of NULL bytes recommended.
+(7) Length of null blockette (0).
 
 
 Section 3: Blockettes
@@ -86,9 +75,11 @@ Section 3: Blockettes
 
 Encoding
 --------
-Blockettes should use one of the encodings defined in the standard. Currently the only defined encoding is simple little-endian fixed-length struct, optionally followed by opaque variable length data (same as miniSEED 2.x blockettes, except that only little-endian is allowed). If a new revision of the miniSEED standard adds another encoding, that encoding could be used for blockettes that are defined later on.
+The following encodings are currently under consideration:
 
-In exceptional cases, new revisions of the standard may append fields to existing blockettes (this was a practice in miniSEED 2.x). If a blockette is shorter than expected (new software, old format), then readers should pad the blockette with NULL bytes. If a blockette is longer than expected (old software, new format), then readers should truncate it.
+* Fixed-length struct (little-endian), optionally followed by opaque variable length data (same as miniSEED 2.x blockettes, except that only little-endian is allowed).
+
+* Protobuf (`RFC <https://tools.ietf.org/html/draft-rfernando-protocol-buffers-00>`_). A blockette would be represented as a single field or an embedded message, where field number would be equal to blockette number. In this case, blockettes 21 and 22 would be unified, because both would have the same size.
 
 Order
 -----
@@ -109,10 +100,6 @@ Allocation of blockette types
 +------------+----------------+------------+----------------------------------+
 |                             | 128..16383 | important blockettes (2-byte ID) |
 +------------+----------------+------------+----------------------------------+
-|            | 100000..199999 | reserved for IRIS extensions                  |
-+------------+----------------+-----------------------------------------------+
-|            | 200000..299999 | reserved for EIDA extensions                  |
-+------------+----------------+-----------------------------------------------+
 | 1000000+   | reserved for manufacturer extensions                           |
 +------------+----------------+-----------------------------------------------+
 
@@ -120,15 +107,15 @@ Allocation of blockette types
 Section 4: Definition of standard blockettes
 ============================================
 
-Below is the [incomplete] list of standard blockettes. Unless notes otherwise, only one instance of a blockette per record is allowed.
+Below is the [incomplete] list of standard blockettes. Unless noted otherwise, only one instance of a blockette per record is allowed.
 
 Record terminator (0)
 ---------------------
-This blockette is used for terminating the record.
+This blockette is used for terminating the record. Length of the blockette should be 0, but readers should treat the blockette just as a regular blockette and ignore the payload.
 
 Time series identifier (1)
 --------------------------
-Time series identifier as defined by the FDSN. Future revisions of the standard may add alternative time series identifiers.
+Time series identifier as defined by the FDSN. Future revisions of the standard may add alternative time series identifiers to be used in other ecosystems.
 
 ===== ======================= ======= ====== ======
 Field Field name              Type    Length Offset
@@ -160,6 +147,16 @@ Flags
     [Bit 1]
         Clock locked.
 
+Leap second (3)
+---------------
+One or more leap seconds occurred during this record. The value specifies the number of leap seconds and direction. For example use “+1” to specify a single positive leap second and “-1” to specify a single negative leap second.
+
+===== ======================== ======= ====== ======
+Field Field name               Type    Length Offset
+===== ======================== ======= ====== ======
+1     Leap second              INT8    1      0
+===== ======================== ======= ====== ======
+
 Sensor (10)
 -----------
 Optional sensor identification.
@@ -170,7 +167,8 @@ Field Field name               Type    Length Offset
 1     Vendor ID                UINT16  2      0
 2     Product ID               UINT16  2      2
 3     Serial number            UINT16  2      4
-4     Preset                   UINT8   1      6
+4     Component                UINT8   1      6
+5     Preset                   UINT8   1      7
 ===== =======================  ======= ====== ======
 
 Vendor ID
@@ -179,8 +177,10 @@ Product ID
     Product ID, such as used with USB devices.
 Serial number
     Serial number of the device.
+Component
+    Component, eg.: 0=Z, 1=N, 2=E. Device-specific.
 Preset
-    Device preset, identifying gain settings, filters, etc.
+    A code indicating gain and filter settings. Device-specific.
 
 Datalogger (11)
 ---------------
@@ -192,7 +192,8 @@ Field Field name               Type    Length Offset
 1     Vendor ID                UINT16  2      0
 2     Product ID               UINT16  2      2
 3     Serial number            UINT16  2      4
-4     Preset                   UINT8   1      6
+4     Channel                  UINT8   1      6
+5     Preset                   UINT8   1      7
 ===== =======================  ======= ====== ======
 
 Vendor ID
@@ -201,8 +202,10 @@ Product ID
     Product ID, such as used with USB devices.
 Serial number
     Serial number of the device.
+Channel
+    Channel, eg.: 0=Z1, 1=N1, 2=E1, 3=Z2, 4=N2, 5=E2, 6=supply voltage, etc. Device-specific.
 Preset
-    Device preset, identifying gain settings, filters, etc.
+    A code indicating channel settings (gain, filters, etc.). Device/channel-specific.
 
 Gain (12)
 ---------
@@ -224,12 +227,12 @@ Metadata for all waveform blockettes in a record. This blockette must occur befo
 ===== =======================  ======= ====== ======
 Field Field name               Type    Length Offset
 ===== =======================  ======= ====== ======
-1     Sample rate/period       FLOAT32 4      0
-2     Data encoding format     UINT8   1      4
+1     Sample rate/period       FLOAT64 8      0
+2     Data encoding format     UINT8   1      8
 ===== =======================  ======= ====== ======
 
 Sample rate/period
-    Sample rate encoded in IEEE-754 floating point format. When the value is positive it represents the rate in samples per second, when it is negative it represents the sample period in seconds. Creators should use the negative value sample period notation for rates less than 1 samples per second to retain resolution.
+    When the value is positive it represents the rate in samples per second, when it is negative it represents the sample period in seconds. Creators should use the negative value sample period notation for rates less than 1 samples per second to retain resolution.
 Data encoding format
     A code indicating the encoding format. The following codes are defined:
 
@@ -306,6 +309,66 @@ Field Field name               Type    Length Offset
 1     Data version             UINT8   1      0
 ===== =======================  ======= ====== ======
 
+Quality indicator (91)
+-----------------------
+Quality indicator. Primarily for older data, use not recommended for new data.
+
+===== =======================  ======= ====== ======
+Field Field name               Type    Length Offset
+===== =======================  ======= ====== ======
+1     Quality indicator        CHAR    1      0
+===== =======================  ======= ====== ======
+
+Signal quality flags (92)
+-------------------------
+Signal quality flags, ported from miniSEED 2.
+
+===== =======================  ======= ====== ======
+Field Field name               Type    Length Offset
+===== =======================  ======= ====== ======
+1     Flags                    UINT8   1      0
+===== =======================  ======= ====== ======
+
+Flags
+    [Bit 0]
+        The mass position is off-scale.
+    [Bit 1]
+        Amplifier saturation detected.
+    [Bit 2]
+        Digitizer clipping detected.
+    [Bit 3]
+        Spikes detected.
+    [Bit 4]
+        Glitches detected.
+    [Bit 5]
+        A digital filter may be charging.
+
+Legacy flags (93)
+-----------------
+Deprecated miniSEED 2 flags, do not use.
+
+===== =======================  ======= ====== ======
+Field Field name               Type    Length Offset
+===== =======================  ======= ====== ======
+1     Flags                    UINT8   1      0
+===== =======================  ======= ====== ======
+
+Flags
+    [Bit 0]
+        Station volume parity error possibly present.
+    [Bit 1]
+        Long record read (possibly no problem).
+    [Bit 2]
+        Short record read (record padded).
+    [Bit 3]
+        Start of time series.
+    [Bit 4]
+        End of time series.
+    [Bit 5]
+        Telemetry synchronization error.
+    [Bit 6]
+        Missing/padded data present.
+
 Timing quality (100)
 --------------------
 A vendor specific timing quality value from 0 to 100% of maximum accuracy.
@@ -316,14 +379,24 @@ Field Field name               Type    Length Offset
 1     Timing quality           UINT8   1      0
 ===== =======================  ======= ====== ======
 
-Quality indicator (102)
------------------------
-Quality indicator. Primarily for older data, use not recommended for new data.
+Maximum timing error (101)
+--------------------------
+Estimated maximum timing error in seconds.
 
 ===== =======================  ======= ====== ======
 Field Field name               Type    Length Offset
 ===== =======================  ======= ====== ======
-1     Quality indicator        CHAR    1      0
+1     Maximum timing error     FLOAT64 8      0
+===== =======================  ======= ====== ======
+
+Time correction (102)
+---------------------
+Time correction in seconds applied to record start time.
+
+===== =======================  ======= ====== ======
+Field Field name               Type    Length Offset
+===== =======================  ======= ====== ======
+1     Time correction          FLOAT64 8      0
 ===== =======================  ======= ====== ======
 
 JSON data (126)
@@ -352,3 +425,13 @@ UUID
 
 Data payload
     Data payload, corresponding to the UUID.
+
+MiniSEED 2.x blockettes
+-----------------------
+Further miniSEED 2.x blockettes (timing, detection, calibration, beam) will be converted to MS3 counterparts. Some MS2 blockettes will be split into multiple MS3 blockettes.
+
+Note about flags
+----------------
+Flags are currently represented as a group of 8 bits (UINT8) in a single blockette. An alternative would be using a zero-length blockette (2 bytes) for each individual flag.
+
+Using Protobuf bool (also 2 bytes), each individual flag could be not only set/unset, but true/false/unset.
