@@ -7,12 +7,12 @@ Section 1: Overview
 
 General structure
 -----------------
-The fundamental unit of miniSEED is a data record. Normally, a time series is stored and exchanged as a sequence of these records. Each record is independently usable even when presented in a sequence. An MS3 record is composed of a header, followed by zero or more blockettes, followed by record terminator (null blockette). The format supports streaming while the record is being generated at the blockette granularity. The format does not limit data records in total size. To limit problems with timing system drift & resolution and practical issues of subsetting & resource limitation for readers of the data, typical record lengths for raw data generation and archiving are recommended to be near the range of 256 and 4096 bytes.
+The fundamental unit of miniSEED is a data record. Normally, a time series is stored and exchanged as a sequence of these records. Each record is independently usable even when presented in a sequence. An MS3 record is composed of a header, followed by zero or more blockettes. The format supports streaming while the record is being generated at the blockette granularity. The format does not limit data records in total size. To limit problems with timing system drift & resolution and practical issues of subsetting & resource limitation for readers of the data, typical record lengths for raw data generation and archiving are recommended to be near the range of 256 and 4096 bytes.
 
 
 Section 2: Structure of the MS3 record
 ======================================
-An MS3 record is composed of a header, followed by zero or more blockettes, followed by record terminator (null blockette). This standard documents the archive record header, which is used in MS3 files. Streaming protocols may transfer individual blockettes and use a different header.
+An MS3 record is composed of a header, followed by zero or more blockettes. This standard documents the archive record header, which is used in MS3 files. Streaming protocols may transfer individual blockettes and use a different header.
 
 Layout
 ------
@@ -28,10 +28,6 @@ Field Field name              Type    Length Offset Content
 3     Blockette type          VARINT  V      V
 4     Blockette length        VARINT  V      V
 5     Blockette payload       encoded V      V
-[Record terminator (null blockette)]
----------------------------------------------------------------
-6     Blockette type          VARINT  V      V      0
-7     Blockette length        VARINT  V      V
 ===== ======================= ======= ====== ====== ===========
 
 All length values are specified in bytes, which are assumed to be 8-bits in length, "V" denotes variable length.
@@ -64,10 +60,6 @@ Description of fields
 (4) Blockette length in bytes.
 
 (5) Encoded blockette payload, see section 3.
-
-(6) Type of null blockette (0).
-
-(7) Length of null blockette (0).
 
 
 Section 3: Blockettes
@@ -108,10 +100,6 @@ Section 4: Definition of standard blockettes
 ============================================
 
 Below is the [incomplete] list of standard blockettes. Unless noted otherwise, only one instance of a blockette per record is allowed.
-
-Record terminator (0)
----------------------
-This blockette is used for terminating the record. Length of the blockette should be 0, but readers should treat the blockette just as a regular blockette and ignore the payload.
 
 Time series identifier (1)
 --------------------------
