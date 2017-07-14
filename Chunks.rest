@@ -71,7 +71,7 @@ The following encodings are currently under consideration:
 
 * Fixed-length struct (little-endian), optionally followed by opaque variable length data (same as miniSEED 2.x blockettes, except that only little-endian is allowed).
 
-* Protobuf (`RFC <https://tools.ietf.org/html/draft-rfernando-protocol-buffers-00>`_). A blockette would be represented as a single field or an embedded message, where field number would be equal to blockette number. In this case, blockettes 21 and 22 would be unified, because both would have the same size.
+* Protobuf (`RFC <https://tools.ietf.org/html/draft-rfernando-protocol-buffers-00>`_). A blockette would be represented as a single field or an embedded message, where field number would be equal to blockette number. Note that Protobuf supports "repeated" fields, which are useful for waveform data and other blockettes that may appear multiple times in a record.
 
 Order
 -----
@@ -95,11 +95,17 @@ Allocation of blockette types
 | 1000000+   | reserved for manufacturer extensions                           |
 +------------+----------------+-----------------------------------------------+
 
+Note: in case of Protobuf, IDs 1..15 would take 1 byte, 16-2047 would take 2 bytes, 2048..262143 would take 3 bytes, etc. However, 1 byte would be saved when encoding single-value blockette.
+
 
 Section 4: Definition of standard blockettes
 ============================================
 
 Below is the [incomplete] list of standard blockettes. Unless noted otherwise, only one instance of a blockette per record is allowed.
+
+Flags are currently represented as a group of 8 bits (UINT8) in a single blockette. An alternative would be using a zero-length blockette (2 bytes) or boolean (3 bytes) for each individual flag.
+
+In case of using Protobuf encoding, blockettes 21 and 22 would be unified, because both would have the same size.
 
 Time series identifier (1)
 --------------------------
@@ -417,9 +423,3 @@ Data payload
 MiniSEED 2.x blockettes
 -----------------------
 Further miniSEED 2.x blockettes (timing, detection, calibration, beam) will be converted to MS3 counterparts. Some MS2 blockettes will be split into multiple MS3 blockettes.
-
-Note about flags
-----------------
-Flags are currently represented as a group of 8 bits (UINT8) in a single blockette. An alternative would be using a zero-length blockette (2 bytes) for each individual flag.
-
-Using Protobuf bool (also 2 bytes), each individual flag could be not only set/unset, but true/false/unset.
