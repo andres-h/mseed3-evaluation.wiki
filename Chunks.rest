@@ -53,11 +53,11 @@ Description of fields
 ---------------------
 (1) Record indicator -- ASCII "MS3".
 
-(2) Record length in bytes.
+(2) Record length in bytes, excluding the header.
 
 (3) Blockette type, see section 3.
 
-(4) Blockette length in bytes.
+(4) Length of blockette payload in bytes.
 
 (5) Encoded blockette payload, see section 3.
 
