@@ -5,9 +5,27 @@ MiniSEED 3 "chunks" format (white paper option #3)
 Section 1: Overview
 ===================
 
-General structure
------------------
+General structure of miniSEED 3 option #3
+-----------------------------------------
 The fundamental unit of miniSEED is a data record. Normally, a time series is stored and exchanged as a sequence of these records. Each record is independently usable even when presented in a sequence. An MS3 record is composed of a header, followed by zero or more blockettes. The format supports streaming while the record is being generated at the blockette granularity. The format does not limit data records in total size. To limit problems with timing system drift & resolution and practical issues of subsetting & resource limitation for readers of the data, typical record lengths for raw data generation and archiving are recommended to be near the range of 256 and 4096 bytes.
+
+What's wrong with miniSEED 2.x?
+-------------------------------
+Similar to miniSEED 3, miniSEED 2.x is record-oriented. A record is composed of a header, followed by zero or more blockettes, followed by waveform samples (if any). Unfortunately the miniSEED 2.x format has a number of problems:
+
+* Too much information in the fixed header, which is impossible to change. Some of this information became obsolete over time and wasted space in a record, other information (eg., network code) needed expansion, which was impossible due to fixed length fields.
+
+* Number of samples, flags, etc. in the beginning of record prevent sub-record transfer, which is needed to achieve lower latency. As a workaround, very small records (eg., 64 bytes header + 64 bytes data) or partly filled records are used, where overhead can be 50% or more.
+
+* Blockette lengths are not defined. It is only possible to guess blockette's length from "next blockette's byte number" or "beginning of data", both of which can be unset.
+
+* Blockette encoding is rather inefficient, forcing to group unrelated fields to save space. For example, the blockette 1001 contains both timing quality and microseconds. In order to add microsecond resolution, one must also add timing quality value, which may not be known.
+
+* Waveform data is handled as a special case rather than a blockette. This means that fields like "sample rate" and "number of samples" must be provided even when record contains no waveform data.
+
+* Power of two record size makes it difficult to add blockettes if a record is already full. For example, to add a blockette to a 512-byte record, the size must be expanded to 1024; to add a blockette to a 4096-byte record, the size must be expanded to 8192 and so on.
+
+All of the above problems are solved with the current proposal.
 
 
 Section 2: Structure of the MS3 record
@@ -47,7 +65,7 @@ UINT32
 FLOAT64
     IEEE-754 64-bit (double precision) floating point number, little-endian.
 VARINT
-    Base 128 variable length integer (little-endian) as defined in Protobuf (`RFC <https://tools.ietf.org/html/draft-rfernando-protocol-buffers-00>`_). See also `example Python implementation <https://github.com/iris-edu/mseed3-evaluation/blob/master/Heinloo/Chunks/ms2to3/lib/varint.py>`_.
+    Base 128 variable length integer (little-endian) as defined in `Protobuf <https://developers.google.com/protocol-buffers/docs/encoding>`_. See also `example Python implementation <https://github.com/iris-edu/mseed3-evaluation/blob/master/Heinloo/Chunks/ms2to3/lib/varint.py>`_.
 
 Description of fields
 ---------------------
@@ -55,9 +73,9 @@ Description of fields
 
 (2) Record length in bytes, excluding the header.
 
-(3) Blockette type, see section 3.
+(3) Blockette type (incl. Protobuf wire type), see section 3.
 
-(4) Length of blockette payload in bytes.
+(4) Length of blockette payload in bytes (skipped with certain Protobuf wire types).
 
 (5) Encoded blockette payload, see section 3.
 
@@ -71,7 +89,7 @@ The following encodings are currently under consideration:
 
 * Fixed-length struct (little-endian), optionally followed by opaque variable length data (same as miniSEED 2.x blockettes, except that only little-endian is allowed).
 
-* Protobuf (`RFC <https://tools.ietf.org/html/draft-rfernando-protocol-buffers-00>`_). A blockette would be represented as a single field or an embedded message, where field number would be equal to blockette type. Note that Protobuf supports "repeated" fields, which are useful for waveform data and other blockettes that may appear multiple times in a record.
+* `Protobuf <https://developers.google.com/protocol-buffers/docs/encoding>`_ (preferred). A blockette would be represented as a single field or an embedded message, where field number would be equal to blockette type. Note that Protobuf supports "repeated" fields, which are useful for waveform data and other blockettes that may appear multiple times in a record.
 
 Order
 -----
@@ -106,6 +124,8 @@ Below is the [incomplete] list of standard blockettes. Unless noted otherwise, o
 Flags are currently represented as a group of 8 bits (UINT8) in a single blockette. An alternative would be using a zero-length blockette (2 bytes) or boolean (3 bytes) for each individual flag.
 
 In case of using Protobuf encoding, blockettes 21 and 22 would be unified, because both would have the same size. Type of the waveform blockette should be in the 1..15 range to save 1 byte per blockette.
+
+Blockette numbers below are arbitrary and only used as an example.
 
 Time series identifier (1)
 --------------------------
@@ -287,6 +307,8 @@ CRC-32 (30)
 -----------
 CRC-32C (Castagnoli) value, calculated over preceding blockettes, header excluded. Excluding the header (with record length) makes it possible to add blockettes in a data center without invalidating the CRC-32 value calculated in a digitizer. Multiple CRC-32 blockettes per record can be used.
 
+In case of Protobuf encoding, byte position where CRC32 is calculated should be added for convenience, because the position of the CRC32 blockette itself may not be preserved by parsers.
+
 ===== =======================  ======= ====== ======
 Field Field name               Type    Length Offset
 ===== =======================  ======= ====== ======
@@ -423,3 +445,103 @@ Data payload
 MiniSEED 2.x blockettes
 -----------------------
 Further miniSEED 2.x blockettes (timing, detection, calibration, beam) will be converted to MS3 counterparts. Some MS2 blockettes will be split into multiple MS3 blockettes.
+
+
+Appendix: Proto2 schema
+=======================
+
+Below is the schema in proto2 language. Note again that the blockette numbers are arbitrary and should be taken as example only. Blockette 22 (LargeWaveformData) will be removed, because it is identical to blockette 21 (WaveformData).
+
+::
+
+	package mseed3;
+
+	// Note: all integers are varints; uint8 and uint16 do not exist in protobuf.
+
+	message RecordStartTime {
+		required uint32 year = 1;
+		required uint32 day_of_year = 2;
+		required uint32 hour = 3;
+		required uint32 minute = 4;
+		required uint32 second = 5;
+		required uint32 microsecond = 6;
+		required uint32 flags = 7;
+	}
+
+	message Sensor {
+		required uint32 vendor_id = 1;
+		required uint32 product_id = 2;
+		optional uint32 serial_no = 3;
+		required uint32 channel = 4;
+		required uint32 preset = 5;
+	}
+
+	message Datalogger {
+		required uint32 vendor_id = 1;
+		required uint32 product_id = 2;
+		optional uint32 serial_no = 3;
+		required uint32 channel = 4;
+		required uint32 preset = 5;
+	}
+
+	message WaveformMetadata {
+		required double sample_rate_period = 1;
+		required uint32 encoding = 2;
+	}
+
+	message WaveformData {
+		required uint32 number_of_samples = 1;
+		required bytes data = 2;
+	}
+
+	message LargeWaveformData {
+		required uint32 number_of_samples = 1;
+		required bytes data = 2;
+	}
+
+	message UserData {
+		required bytes uuid = 1;
+		required bytes payload = 2;
+	}
+
+	message CRC32 {
+		required fixed32 value = 1;
+		required uint32 byte_position = 2;
+	}
+
+	message Record {
+		// The "required" qualifier has no effect on the encoding;
+		// it simply suggests the parser to throw an exception if the
+		// field is missing.
+
+		required string time_series_identifier = 1;
+		required RecordStartTime record_start_time = 2;
+
+		optional sint32 leap_second = 3;
+		optional Sensor sensor = 10;
+		optional Datalogger datalogger = 11;
+		optional float64 gain = 12;
+		optional WaveformMetadata waveform_metadata = 20;
+
+		// repeated field -- can appear zero or more times in a record
+		repeated WaveformData waveform_data = 21;
+
+		// repeated field -- can appear zero or more times in a record
+		repeated LargeWaveformData large_waveform_data = 22;
+
+		// repeated field -- can appear zero or more times in a record
+		repeated string log = 23
+
+		// repeated field -- can appear zero or more times in a record
+		repeated CRC32 crc32 = 30;
+
+		optional uint32 data_version = 90;
+		optional string quality_indicator = 91;
+		optional uint32 signal_quality_flags = 92;
+		optional uint32 legacy_flags = 93;
+		optional uint32 timing_quality = 100;
+		optional float64 maximum_timing_error = 101;
+		optional float64 time_correction = 102;
+		repeated string json_data = 126;
+		repeated UserData user_data = 127;
+	}
