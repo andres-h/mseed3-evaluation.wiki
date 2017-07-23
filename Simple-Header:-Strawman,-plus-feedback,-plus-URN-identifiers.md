@@ -8,7 +8,7 @@ The specification comes in two parts:
 
 1. #### The FDSN Identifier specification ([Download PDF](https://github.com/iris-edu/mseed3-evaluation/files/1157579/FDSN.Identifiers.-.DRAFT.20170718.pdf))
 
-Could be used beyond miniSEED, e.g. for StationXML or web services
+Could be used beyond miniSEED, e.g. for StationXML and web services
 
 Remaining to be determined:
 * Location identifier conventions
