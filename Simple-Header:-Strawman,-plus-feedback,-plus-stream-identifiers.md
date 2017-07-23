@@ -6,14 +6,14 @@ This page contains the draft specification for the combination of the 2016 IRIS 
 
 The specification comes in two parts:
 
-1. #### The FDSN Identifier specification
+1. #### The FDSN Identifier specification ([Download PDF](https://github.com/iris-edu/mseed3-evaluation/files/1157579/FDSN.Identifiers.-.DRAFT.20170718.pdf))
 
 Could be used beyond miniSEED, e.g. for StationXML or web services
 
 Remaining to be determined:
 * Location identifier conventions
 
-2. #### The miniSEED 3 specification 
+2. #### The miniSEED 3 specification ([Download PDF](https://github.com/iris-edu/mseed3-evaluation/files/1157577/miniSEED3.-.SimpleHeader.DRAFT.20170718.pdf))
 
 Remaining to be determined/finalized:
 * General compression, which one?
