@@ -2,12 +2,14 @@
 MiniSEED 3 "chunks" format (white paper option #3)
 **************************************************
 
+*This document incorporates feedback from the technical evaluation group. For discussion and background information, see* https://github.com/iris-edu/mseed3-evaluation/issues/14.
+
 Section 1: Overview
 ===================
 
-General structure of miniSEED 3 option #3
------------------------------------------
-The fundamental unit of miniSEED is a data record. Normally, a time series is stored and exchanged as a sequence of these records. Each record is independently usable even when presented in a sequence. An MS3 record is composed of a header, followed by zero or more blockettes. The format supports streaming while the record is being generated at the blockette granularity. The format does not limit data records in total size. To limit problems with timing system drift & resolution and practical issues of subsetting & resource limitation for readers of the data, typical record lengths for raw data generation and archiving are recommended to be near the range of 256 and 4096 bytes.
+General structure of the miniSEED 3 "chunks" format
+---------------------------------------------------
+The fundamental unit of miniSEED is a data record. Normally, a time series is stored and exchanged as a sequence of these records. Each record is independently usable even when presented in a sequence. An MS3 record is composed of a header, followed by zero or more blockettes (also called *chunks* to distinguish from miniSEED 2.x blockettes). **The proposed format supports streaming while the record is being generated at the blockette granularity**. The format does not limit data records in total size. To limit problems with timing system drift & resolution and practical issues of subsetting & resource limitation for readers of the data, typical record lengths for raw data generation and archiving are recommended to be near the range of 256 and 4096 bytes.
 
 What's wrong with miniSEED 2.x?
 -------------------------------
@@ -26,6 +28,101 @@ Similar to miniSEED 3, miniSEED 2.x is record-oriented. A record is composed of 
 * Power of two record size makes it difficult to add blockettes if a record is already full. For example, to add a blockette to a 512-byte record, the size must be expanded to 1024; to add a blockette to a 4096-byte record, the size must be expanded to 8192 and so on.
 
 All of the above problems are solved with the current proposal.
+
+How does this proposal (#3) compare to miniSEED 2.x and proposals #1, #2 and #4?
+--------------------------------------------------------------------------------
+
+====================== ============ ========= =============== ======== ========
+Feature                miniSEED 2.x #1 (IRIS) #2 (ORFEUS)     #3 (GFZ) #4 (ETH)
+====================== ============ ========= =============== ======== ========
+Fixed Header           yes          yes       yes             no       yes
+Extensions             blockettes   CBOR      blockettes      chunks   opaque
+Time series identifier SNCL (fixed) URI       SNCL (variable) multiple URI
+Sub-record streaming   no           no        no              yes      yes
+Waveform data          section      section   section         chunks   section
+Non-waveform data      blockettes   CBOR      blockettes      chunks   opaque
+Mixed data             yes          yes       yes             yes      no
+Checksum               no           CRC-32    CRC-32          multiple MD5
+Record length          POT          variable  POT             variable variable
+====================== ============ ========= =============== ======== ========
+
+Fixed Header
+~~~~~~~~~~~~
+Fixed header is forever, so one must think carefully about what to put there. Many fields are obviously essential until... they aren't. One of the more obvious examples of such fields is "data publication version", but even "record start time" and/or "time series identifier" may require alternative representations in the future.
+
+**The current proposal (#3) solves this problem by having no fixed header at all.**
+
+Extensions
+~~~~~~~~~~
+Extensions are used to add information that is not in the fixed header. The classic extension mechanism of miniSEED 2.x is *blockette*. The current proposal builds on the blockette concept, solving issues with classic blockettes that are outlined above. The miniSEED 3 blockettes are sometimes called "chunks" to distinguish from miniSEED 2.x blockettes.
+
+Proposal #1 uses a binary JSON-like format. The idea of JSON-like formats is that data is interpretable even without a schema. For example, here is a proper JSON document::
+
+    {"TimingQualityInPercent": 100, "MaximumTimingErrorInSeconds": 1e6, "QualityIndicator":"RawData"}
+
+The problem is that miniSEED is a record-oriented format. When adding the above data to every record, a lot of space is wasted. Probably that's why #1 proposes shorter keys::
+
+    {"TQ": 100, "MTE": 1e6, "QI":"R"}
+
+More efficient. But a casual reader has no longer idea what the keys mean. Moreover, a different organization may coincidentally use a key like "QI" for something completely different.
+
+Proposal #1 suggests using a prefix (namespace) to avoid collisions. OK, so we use::
+
+    {"TQ": 100, "MTE": 1e6, "EIDA:QI": 537}
+
+At this point it is probably clear that a registry is needed to resolve "EIDA:QI" to something more descriptive.
+
+**The current proposal (#3) jumps straight into it -- blockette (chunk) types are numeric. Everything is a blockette, so there is no need to use a different language (and different parser) for extensions.**
+
+Time series identifier
+~~~~~~~~~~~~~~~~~~~~~~
+The expansion of network codes was the main motivation for redesigning miniSEED in the first place.
+
+Proposal #2 added new, variable length SCNL fields that override SCNL fields in the fixed header.
+
+Proposals #1 and #4 added a time series identifier in URI format. Only one URI is allowed, so a time series can be identified in only one ecosystem at the same time.
+
+**In the current proposal (#3), time series identifier is stored in a blockette and can have any structure as defined by the blockette (string, number, multiple fields, etc., avoiding the need to parse non-opaque URIs). It is possible to use multiple types of time series identifiers at the same time.**
+
+Sub-record streaming
+~~~~~~~~~~~~~~~~~~~~
+An important property of miniSEED is that every record is self-containing. This means that every header field, for example, "TimingQualityInPercent" must be repeated in every record, even if it has the same value. Because of this, the header can be relatively large (and even larger with JSON), and to avoid huge overhead, one usually tries to put as much data into a record as possible.
+
+MiniSEED 2.x as well as proposals #1 and #2 put the number of samples into the beginning of record, which means that it is not possible to start sending the record before the record generation is complete (the number of samples that fits into a record is not known in advance due to compression). Due to above, one must choose either high overhead or high latency.
+
+Sub-record streaming means that a sender (eg., a digitizer) can start sending the record before the record generation is complete. Proposal #4 implemented sub-record streaming by adding a "footer" section that stores the number of samples and checksum, however, record length is stored at the beginning of record, so if it is necessary to finish record earlier than expected, padding must be used.
+
+Another idea discussed in the technical evaluation group was using multiple data blocks, each with their own size. The drawback of that solution was that jumping directly to next record after reading the header was no longer possible. The latter is a typical pattern when reading multiplexed miniSEED files.
+
+**The format proposed here (#3) is efficient for both real-time streaming and data archival, thanks to "archive record header", which is added just before a record is archived. The archive record header contains only the format identifier and record size.**
+
+Waveform data
+~~~~~~~~~~~~~
+MiniSEED is primarily used for waveform data. MiniSEED 2.x and proposals #1, #2 and #4 treat waveform data specially -- there is a variable length section of record that is dedicated for waveform data. Fixed header (and footer) have dedicated fields to store the sample rate and the number of samples.
+
+**The current proposal (#3) takes a different approach -- waveform data is encapsulated in a blockette (chunk) like everything else.**
+
+Non-waveform data
+~~~~~~~~~~~~~~~~~
+Non-waveform data, such as event detections, are stored using the same mechanism that is used for extensions, eg., #1 uses CBOR, #2 uses blockettes, **#3** uses chunks and #4 treats non-waveform data as opaque.
+
+Usage of non-waveform data may increase if miniSEED expands to other disciplines besides seismology.
+
+Mixed data
+~~~~~~~~~~
+In miniSEED 2.x and proposals #1, #2 and **#3**, it is possible to store waveform and non-waveform data in the same record. In proposal #4, this is not possible.
+
+Checksum
+~~~~~~~~
+All proposals add some sort of record checksum. The problem with #1 and #2 is that adding anything to the record (for example a blockette or CBOR object describing the quality control procedure that was made at the data centre), even increasing the data publication version, just to indicate that the data passed quality control procedures, invalidates the checksum. Due to a hardware or software glitch, it can happen that data was corrupted, but the (new) checksum is correct.
+
+**The concept of the current proposal (#3) is that data should be modified as little as possible. In particular, adding "quality control passed" should not invalidate the primary checksum if no other changes were made to the record. Multiple checksums and hashes are supported (CRC-32, MD5, SHA, etc.)**
+
+Record length
+~~~~~~~~~~~~~
+MiniSEED 2.x and proposal #2 have power-of-two record length, leading to problems that were outlined above. #1 and #4 propose variable length records, but the record length must be known in advance. In case of #4, the number of actual samples is not known in advance, so a padding might be needed to finish a record earlier than expected.
+
+**In the current proposal (#3), record length is stored in archive record header, which is added just before the record is archived, making the format efficient for both real-time streaming and data archival.**
 
 
 Section 2: Structure of the MS3 record
@@ -124,6 +221,8 @@ Below is the [incomplete] list of standard blockettes. Unless noted otherwise, o
 Flags are currently represented as a group of 8 bits (UINT8) in a single blockette. An alternative would be using a zero-length blockette (2 bytes) or boolean (3 bytes) for each individual flag.
 
 In case of using Protobuf encoding, blockettes 21 and 22 would be unified, because both would have the same size. Type of the waveform blockette should be in the 1..15 range to save 1 byte per blockette.
+
+Offsets and lengths are not applicable to Protobuf encoding.
 
 Blockette numbers below are arbitrary and only used as an example.
 
@@ -456,7 +555,7 @@ Below is the schema in proto2 language. Note again that the blockette numbers ar
 
 	package mseed3;
 
-	// Note: all integers are varints; uint8 and uint16 do not exist in protobuf.
+	// Note: all int types are varints; uint8 and uint16 do not exist in protobuf.
 
 	message RecordStartTime {
 		required uint32 year = 1;
